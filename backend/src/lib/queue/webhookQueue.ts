@@ -2,6 +2,7 @@ import { Queue, Worker, Job } from 'bullmq';
 import { getQueueRedisOptions } from './config';
 import { logError, logInfo } from '../logger';
 import { prisma } from '../prisma';
+import { runInSystemContext } from '../tenantContext';
 
 export interface WebhookJobPayload {
   orderId: string;
@@ -50,32 +51,40 @@ export function initWebhookWorker(): Worker<WebhookJobPayload> | null {
       const { orderId, transactionStatus } = job.data;
       logInfo('queue.worker.webhook', `Processing webhook job ${job.id} for order ${orderId}`);
 
-      /** Batch query: Fetch transaction and tenant in a single include query (prevents N+1) */
-      const transaction = await prisma.transaction.findFirst({
-        where: { invoiceNumber: orderId },
-        include: {
-          tenant: true,
-          items: true,
-        },
+      /**
+       * Worker berjalan di background tanpa AsyncLocalStorage tenant context,
+       * sehingga Prisma tenant-scoped queries akan gagal ("Konteks tenant
+       * tidak terdefinikan"). Jalankan dalam system context agar query
+       * bisa di-scop oleh RLS bypass, lalu scope ke tenant yang relevan.
+       */
+      return runInSystemContext('platform', async () => {
+        /** Batch query: Fetch transaction and tenant in a single include query (prevents N+1) */
+        const transaction = await prisma.transaction.findFirst({
+          where: { invoiceNumber: orderId },
+          include: {
+            tenant: true,
+            items: true,
+          },
+        });
+
+        if (!transaction) {
+          logError('queue.worker.webhook', `Transaction invoice ${orderId} not found`);
+          return;
+        }
+
+        /** Process status update based on transactionStatus */
+        if (transactionStatus === 'settlement' || transactionStatus === 'capture') {
+          await prisma.transaction.update({
+            where: { id: transaction.id },
+            data: { status: 'COMPLETED' },
+          });
+        } else if (['cancel', 'deny', 'expire'].includes(transactionStatus)) {
+          await prisma.transaction.update({
+            where: { id: transaction.id },
+            data: { status: 'VOID' },
+          });
+        }
       });
-
-      if (!transaction) {
-        logError('queue.worker.webhook', `Transaction invoice ${orderId} not found`);
-        return;
-      }
-
-      /** Process status update based on transactionStatus */
-      if (transactionStatus === 'settlement' || transactionStatus === 'capture') {
-        await prisma.transaction.update({
-          where: { id: transaction.id },
-          data: { status: 'COMPLETED' },
-        });
-      } else if (['cancel', 'deny', 'expire'].includes(transactionStatus)) {
-        await prisma.transaction.update({
-          where: { id: transaction.id },
-          data: { status: 'VOID' },
-        });
-      }
     },
     { connection: redisOptions }
   );

@@ -107,6 +107,25 @@ describe('subscriptionGuard', () => {
       expect(res.statusCode).toBe(200);
     });
 
+    it('allows POST requests to POS midtrans webhook even if tenant is EXPIRED', async () => {
+      mockPrisma.tenant.findUnique.mockResolvedValue({
+        subscriptionStatus: SubscriptionStatus.EXPIRED,
+      });
+
+      const req = createTestRequest({
+        method: 'POST',
+        headers: { 'x-tenant-id': tenantId },
+        originalUrl: '/api/transactions/midtrans-webhook',
+      });
+      const res = createMockResponse();
+      const next = vi.fn();
+
+      await checkSubscriptionStatus(req, res, next);
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(res.statusCode).toBe(200);
+    });
+
     it('allows write requests when tenant is ACTIVE', async () => {
       mockPrisma.tenant.findUnique.mockResolvedValue({
         subscriptionStatus: SubscriptionStatus.ACTIVE,

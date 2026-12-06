@@ -57,7 +57,9 @@ export async function checkSubscriptionStatus(req: Request, res: Response, next:
     });
 
     if (tenant && isSubscriptionExpired(tenant)) {
-      const isWebhookRoute = req.originalUrl.includes('/api/subscriptions/webhook');
+      const isWebhookRoute =
+        req.originalUrl.includes('/api/subscriptions/webhook') ||
+        req.originalUrl.includes('/api/transactions/midtrans-webhook');
 
       if (!isWebhookRoute) {
         return res.status(403).json({
