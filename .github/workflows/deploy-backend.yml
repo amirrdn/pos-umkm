@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'backend/**'
+      - '!backend/src/test/**'
+      - '!backend/**/*.test.ts'
+      - '!backend/vitest.config.ts'
+  workflow_dispatch:
 
 jobs:
   deploy:
