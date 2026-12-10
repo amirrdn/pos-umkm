@@ -16,6 +16,7 @@ import {
   RegistrationEmailError,
 } from '../domain/auth/emailVerification.service';
 import { LoginError } from '../domain/auth/login.errors';
+import { verifyRegistrationEmailDomain } from '../domain/auth/disposableEmail';
 import { prisma } from '../lib/prisma';
 import { getErrorMessage } from '../lib/errors';
 import { clearAuthCookie, setAuthCookie } from '../lib/authCookie';
@@ -95,10 +96,20 @@ export async function register(req: Request, res: Response) {
   try {
     const validation = registerSchema.safeParse(req.body);
     if (!validation.success) {
+      const firstIssueMessage = validation.error.issues[0]?.message;
       return res.status(400).json({
         success: false,
-        message: 'Validasi input pendaftaran gagal.',
+        message: firstIssueMessage || 'Validasi input pendaftaran gagal.',
         errors: validation.error.format(),
+      });
+    }
+
+    const emailDomainCheck = await verifyRegistrationEmailDomain(validation.data.email);
+    if (!emailDomainCheck.allowed) {
+      return res.status(400).json({
+        success: false,
+        code: emailDomainCheck.reason,
+        message: emailDomainCheck.message,
       });
     }
 
@@ -147,10 +158,20 @@ export async function registerStaff(req: Request, res: Response) {
   try {
     const validation = registerStaffSchema.safeParse(req.body);
     if (!validation.success) {
+      const firstIssueMessage = validation.error.issues[0]?.message;
       return res.status(400).json({
         success: false,
-        message: 'Validasi input pendaftaran staf gagal.',
+        message: firstIssueMessage || 'Validasi input pendaftaran staf gagal.',
         errors: validation.error.format(),
+      });
+    }
+
+    const emailDomainCheck = await verifyRegistrationEmailDomain(validation.data.email);
+    if (!emailDomainCheck.allowed) {
+      return res.status(400).json({
+        success: false,
+        code: emailDomainCheck.reason,
+        message: emailDomainCheck.message,
       });
     }
 
